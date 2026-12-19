@@ -6,6 +6,23 @@ import { useAuth } from '@/lib/auth-context';
 import { api } from '@/lib/api';
 import { colors, spacing } from '@/constants/theme';
 
+type HostListing = {
+  id: number;
+  title: string;
+  location?: string;
+  status: string;
+  price_per_night?: number;
+  disabled_by_admin?: boolean;
+  rejection_remarks?: string | null;
+};
+
+function statusLabel(l: HostListing): string {
+  if (l.status === 'pending') return 'Waiting for review';
+  if (l.status === 'rejected') return 'Rejected';
+  if (l.status === 'approved') return 'Live';
+  return l.disabled_by_admin ? 'Disabled by admin' : 'Paused';
+}
+
 export default function HostDashboard() {
   const router = useRouter();
   const { token, logout } = useAuth();
@@ -13,7 +30,7 @@ export default function HostDashboard() {
     listings_count?: number;
     bookings_count?: number;
     earnings?: number;
-    listings?: unknown[];
+    listings?: HostListing[];
     bookings?: unknown[];
   } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -23,7 +40,8 @@ export default function HostDashboard() {
     if (!token) return;
     try {
       const res = await api.getHostDashboard(token);
-      setData(res);
+      // The dashboard returns host listing rows (status, rejection reason), not full Listing objects.
+      setData({ ...res, listings: (res.listings ?? []) as unknown as HostListing[] });
     } catch {
       setData(null);
     } finally {
@@ -73,9 +91,23 @@ export default function HostDashboard() {
           {(data.listings?.length ?? 0) > 0 && (
             <Text style={styles.sectionTitle}>Your listings</Text>
           )}
-          {(data.listings ?? []).map((l: unknown, i: number) => (
-            <View key={i} style={styles.card}>
-              <Text style={styles.cardText}>{JSON.stringify(l)}</Text>
+          {/* Was JSON.stringify(l): hosts saw raw data instead of their listings. */}
+          {(data.listings ?? []).map((l) => (
+            <View key={l.id} style={styles.card}>
+              <Text style={styles.cardTitle}>{l.title}</Text>
+              {!!l.location && <Text style={styles.cardText}>{l.location}</Text>}
+              <Text style={[styles.cardStatus, l.status === 'rejected' && styles.cardStatusBad]}>{statusLabel(l)}</Text>
+              {l.status === 'rejected' && !!l.rejection_remarks && (
+                <Text style={styles.cardReason}>Reason: {l.rejection_remarks}. Edit the listing to send it for review again.</Text>
+              )}
+              <View style={styles.cardActions}>
+                <Pressable onPress={() => router.push(`/host/listings/${l.id}/edit`)} hitSlop={6}>
+                  <Text style={styles.cardLink}>Edit</Text>
+                </Pressable>
+                <Pressable onPress={() => router.push(`/host/blocked-dates/${l.id}`)} hitSlop={6}>
+                  <Text style={styles.cardLink}>Calendar</Text>
+                </Pressable>
+              </View>
             </View>
           ))}
         </>
@@ -118,6 +150,12 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   cardText: { color: colors.text.secondary, fontSize: 14 },
+  cardTitle: { color: colors.text.primary, fontSize: 16, fontWeight: '600', marginBottom: 2 },
+  cardStatus: { color: colors.text.muted, fontSize: 13, marginTop: spacing.xs },
+  cardStatusBad: { color: '#b91c1c' },
+  cardReason: { color: '#b91c1c', fontSize: 13, marginTop: spacing.xs },
+  cardActions: { flexDirection: 'row', gap: spacing.lg, marginTop: spacing.sm },
+  cardLink: { color: colors.accent[500], fontWeight: '600' },
   empty: { color: colors.text.muted, textAlign: 'center', marginTop: spacing.lg },
   logout: {
     flexDirection: 'row',

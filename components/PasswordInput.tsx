@@ -7,7 +7,7 @@ type PasswordInputProps = {
   value: string;
   onChangeText: (text: string) => void;
   placeholder?: string;
-  autoComplete?: 'password' | 'password-new' | 'password-new-password';
+  autoComplete?: 'password' | 'password-new';
   style?: object;
   error?: boolean;
   editable?: boolean;

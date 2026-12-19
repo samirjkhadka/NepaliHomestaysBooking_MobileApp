@@ -129,8 +129,8 @@ export default function MessageThreadScreen() {
               placeholderTextColor={colors.text.muted}
               value={input}
               onChangeText={setInput}
+              maxLength={5000}
               multiline
-              maxLength={10000}
               accessibilityLabel="Message input"
             />
             <Pressable

@@ -6,7 +6,7 @@ import { api, type Booking } from '@/lib/api';
 import { colors, spacing, radius, typography } from '@/constants/theme';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { bookingFeeDelta, parseAmenityChargesJson } from '@/lib/booking-price-breakdown';
-import { formatRs } from '@/lib/format';
+import { formatRs, formatStayDate } from '@/lib/format';
 
 function bookingStatusNorm(s: string | undefined): string {
   return (s || '').toLowerCase().trim();
@@ -22,7 +22,7 @@ function formatPaymentMethod(raw: string | null | undefined): string {
 
 function canGuestMessage(status: string | undefined): boolean {
   const s = bookingStatusNorm(status);
-  return ['pending_payment', 'approved', 'partial_paid', 'paid'].includes(s);
+  return ['pending', 'pending_payment', 'approved', 'partial_paid', 'paid'].includes(s);
 }
 
 function guestCanCancel(status: string | undefined): boolean {
@@ -79,6 +79,9 @@ export default function BookingDetailScreen() {
     try {
       await api.updateBookingStatus(token, booking.id, 'approved');
       await loadBooking();
+    } catch (e: unknown) {
+      // e.g. the nights were already given to another guest (409).
+      Alert.alert('Could not accept', errorMessage(e, 'Could not accept this booking.'));
     } finally {
       setUpdating(false);
     }
@@ -96,6 +99,8 @@ export default function BookingDetailScreen() {
           try {
             await api.updateBookingStatus(token, booking.id, 'declined');
             await loadBooking();
+          } catch (e: unknown) {
+            Alert.alert('Could not decline', errorMessage(e, 'Could not decline this booking.'));
           } finally {
             setUpdating(false);
           }
@@ -133,8 +138,8 @@ export default function BookingDetailScreen() {
     try {
       await api.updateBookingStatus(token, booking.id, next);
       await loadBooking();
-    } catch {
-      Alert.alert('Error', 'Could not update booking.');
+    } catch (e: unknown) {
+      Alert.alert('Error', errorMessage(e, 'Could not update booking.'));
     } finally {
       setUpdating(false);
     }
@@ -173,8 +178,8 @@ export default function BookingDetailScreen() {
           <StatusBadge status={booking.status} />
         </View>
         <Text style={styles.bookingId}>Booking #{booking.id}</Text>
-        <Text style={styles.meta}>Check-in: {booking.check_in}</Text>
-        <Text style={styles.meta}>Check-out: {booking.check_out}</Text>
+        <Text style={styles.meta}>Check-in: {formatStayDate(booking.check_in)}</Text>
+        <Text style={styles.meta}>Check-out: {formatStayDate(booking.check_out)}</Text>
         <Text style={styles.meta}>Guests: {booking.guests}</Text>
         {paymentProvider ? <Text style={styles.meta}>Payment method: {formatPaymentMethod(paymentProvider)}</Text> : null}
         {amountPaid != null ? <Text style={styles.meta}>Amount paid: {formatRs(amountPaid)}</Text> : null}
@@ -233,7 +238,8 @@ export default function BookingDetailScreen() {
         </>
       ) : (
         <>
-          {['pending', 'pending_payment', 'approved', 'partial_paid'].includes(bookingStatusNorm(booking.status)) && (
+          {/* A request (pending) is paid once the host accepts it. */}
+          {['pending_payment', 'approved', 'partial_paid'].includes(bookingStatusNorm(booking.status)) && (
             <Pressable style={styles.button} onPress={handlePay} accessibilityRole="button">
               <Text style={styles.buttonText}>Pay / Resume payment</Text>
             </Pressable>
@@ -246,15 +252,16 @@ export default function BookingDetailScreen() {
           <Pressable style={styles.linkBtn} onPress={() => router.push(`/listing/${booking.listing_id}`)}>
             <Text style={styles.linkBtnText}>View listing</Text>
           </Pressable>
-          {(booking.status === 'paid' || booking.status === 'partial_paid') && (
-            <>
-              <Pressable style={styles.linkBtn} onPress={() => router.push({ pathname: '/booking/receipt', params: { id: String(booking.id) } })}>
-                <Text style={styles.linkBtnText}>View receipt</Text>
-              </Pressable>
-              <Pressable style={styles.linkBtn} onPress={() => router.push({ pathname: '/booking/review', params: { bookingId: String(booking.id) } })}>
-                <Text style={styles.linkBtnText}>Leave a review</Text>
-              </Pressable>
-            </>
+          {['paid', 'partial_paid', 'completed'].includes(bookingStatusNorm(booking.status)) && (
+            <Pressable style={styles.linkBtn} onPress={() => router.push({ pathname: '/booking/receipt', params: { id: String(booking.id) } })}>
+              <Text style={styles.linkBtnText}>View receipt</Text>
+            </Pressable>
+          )}
+          {/* Reviews open once the host marks the stay completed (same rule as the web and the API). */}
+          {bookingStatusNorm(booking.status) === 'completed' && (
+            <Pressable style={styles.linkBtn} onPress={() => router.push({ pathname: '/booking/review', params: { bookingId: String(booking.id) } })}>
+              <Text style={styles.linkBtnText}>Leave a review</Text>
+            </Pressable>
           )}
         </>
       )}
@@ -310,3 +317,9 @@ const styles = StyleSheet.create({
   linkBtn: { alignItems: 'center', marginBottom: spacing.sm, minHeight: 44, justifyContent: 'center' },
   linkBtnText: { color: colors.accentAlt[500], fontWeight: '600' },
 });
+
+function errorMessage(e: unknown, fallback: string): string {
+  return e && typeof e === 'object' && 'message' in e && (e as { message?: string }).message
+    ? String((e as { message: string }).message)
+    : fallback;
+}

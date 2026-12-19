@@ -4,6 +4,14 @@ export { getImageUrl };
 
 export type User = { id: number; email: string; role: string; name?: string; phone?: string };
 
+/** Why an authenticated request was refused, so the app can react in one place. */
+export type AuthFailure = 'expired' | 'blocked' | 'must_change_password';
+let authFailureHandler: ((kind: AuthFailure) => void) | null = null;
+/** Registered by AuthProvider: signs out on expired/blocked sessions, sends forced resets to Profile. */
+export function setAuthFailureHandler(handler: ((kind: AuthFailure) => void) | null) {
+  authFailureHandler = handler;
+}
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit & { token?: string } = {}
@@ -32,6 +40,12 @@ export async function apiRequest<T>(
     };
     err.status = res.status;
     err.data = data;
+    if (token && authFailureHandler) {
+      const code = (data as { code?: string })?.code;
+      if (res.status === 401) authFailureHandler('expired');
+      else if (res.status === 403 && code === 'ACCOUNT_BLOCKED') authFailureHandler('blocked');
+      else if (res.status === 403 && code === 'MUST_CHANGE_PASSWORD') authFailureHandler('must_change_password');
+    }
     throw err;
   }
   return data as T;
@@ -101,6 +115,19 @@ export type CreateListingBody = {
   sections?: Record<string, string>;
 };
 
+// Notifications
+export type AppNotification = {
+  id: number;
+  title: string;
+  body?: string | null;
+  type: string;
+  image_url?: string | null;
+  related_id?: number | null;
+  related_type?: string | null;
+  read_at?: string | null;
+  created_at: string;
+};
+
 // Bookings
 export type Booking = {
   id: number;
@@ -149,9 +176,12 @@ export type MessagesListResponse = { conversations: Conversation[] };
 export type MessagesThreadResponse = { messages: Message[] };
 
 // Payment
+/** A payment page that must be opened with a form POST (NPX), as the API sends it. */
+export type RedirectForm = { action: string; method?: string; fields?: Record<string, string> };
+
 export type InitiatePaymentResponse = {
   redirect_url?: string;
-  redirect_form?: Record<string, string>;
+  redirect_form?: RedirectForm;
   booking?: Booking;
   reservation_without_payment?: boolean;
   booking_id?: number;
@@ -207,7 +237,8 @@ export const api = {
     Object.entries(params).forEach(([k, v]) => { if (v != null && v !== '') q.set(k, String(v)); });
     return apiRequest<ListingsResponse>(`/api/listings?${q.toString()}`);
   },
-  getListing: (id: number) => apiRequest<Listing>(`/api/listings/${id}`),
+  /** Pass the token on host screens: unapproved listings are visible only to their hosts and admins. */
+  getListing: (id: number, token?: string | null) => apiRequest<Listing>(`/api/listings/${id}`, { token: token ?? undefined }),
   getBookingPreview: (
     listingId: number,
     checkIn: string,
@@ -232,11 +263,14 @@ export const api = {
       currency: string;
       partial_payment_min_percent?: number;
       payment_methods_available?: { npx?: boolean; himalpay?: boolean };
+      available?: boolean;
+      unavailable_dates?: string[];
     }>(`/api/listings/${listingId}/booking-preview?${params.toString()}`);
   },
   getListingReviews: (id: number, page?: number) =>
     apiRequest<ReviewsResponse>(`/api/listings/${id}/reviews${page != null ? `?page=${page}` : ''}`),
-  getBlockedDates: (id: number) => apiRequest<{ blocked_dates?: string[] }>(`/api/listings/${id}/blocked-dates`),
+  getBlockedDates: (id: number, token?: string | null) =>
+    apiRequest<{ blocked_dates?: string[] }>(`/api/listings/${id}/blocked-dates`, { token: token ?? undefined }),
   createListing: (token: string, body: CreateListingBody) =>
     apiRequest<{ message: string; listing: Listing }>('/api/listings', { token, method: 'POST', body: JSON.stringify(body) }),
   updateListing: (token: string, id: number, body: Partial<CreateListingBody>) =>
@@ -288,7 +322,7 @@ export const api = {
     apiRequest<{ booking?: Booking; message?: string }>(`/api/bookings/${bookingId}`, { token, method: 'PATCH', body: JSON.stringify({ status }) }),
 
   becomeHost: (token: string) =>
-    apiRequest<{ message: string }>('/api/profile/become-host', { token, method: 'POST', body: '{}' }),
+    apiRequest<{ message: string; token?: string; user?: User }>('/api/profile/become-host', { token, method: 'POST', body: '{}' }),
 
   addCoHost: (
     token: string,
@@ -348,6 +382,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ listing_id: listingId, dates }),
     }),
+  unblockDates: (token: string, listingId: number, dates: string[]) =>
+    apiRequest<{ message: string; blocked_dates?: string[] }>('/api/blocked-dates/unblock', {
+      token,
+      method: 'POST',
+      body: JSON.stringify({ listing_id: listingId, dates }),
+    }),
 
   // Settings (optional)
   getBookingFee: () => apiRequest<{ booking_fee?: unknown }>('/api/settings/booking-fee'),
@@ -364,10 +404,33 @@ export const api = {
   getCmsSection: (key: string) => apiRequest<{ title: string | null; content: string | null }>(`/api/cms/sections/${key}`),
 
   // Push notifications (Firebase / Expo)
+  // In-app notifications (the inbox; same list as the web bell)
+  getNotifications: (token: string, limit = 30) =>
+    apiRequest<{ notifications: AppNotification[] }>(`/api/notifications?limit=${limit}`, { token }),
+  getUnreadNotificationCount: (token: string) =>
+    apiRequest<{ count: number }>('/api/notifications/unread-count', { token }),
+  markAllNotificationsRead: (token: string) =>
+    apiRequest<{ message: string }>('/api/notifications/read-all', { token, method: 'PATCH', body: '{}' }),
+
   registerPushToken: (token: string, pushToken: string, platform: 'ios' | 'android') =>
     apiRequest<{ message: string }>('/api/notifications/register', {
       token,
       method: 'POST',
       body: JSON.stringify({ token: pushToken, platform }),
     }),
+  /**
+   * Stops pushes to this phone for the account (sign-out). A plain request that never throws and never
+   * triggers the session-expired handling, so signing out stays silent even with an expired session.
+   */
+  unregisterPushToken: async (token: string, pushToken: string): Promise<void> => {
+    try {
+      await fetch(`${API_BASE_URL.replace(/\/$/, '')}/api/notifications/unregister`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ token: pushToken }),
+      });
+    } catch {
+      // offline: the server drops the token later if the device stops accepting pushes
+    }
+  },
 };

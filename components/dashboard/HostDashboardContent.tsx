@@ -412,7 +412,7 @@ export function HostDashboardContent() {
                   (data.bookings ?? []).map((b) => (
                     <View key={b.id} style={styles.card}>
                       <Text style={styles.cardLabel}>Homestay</Text>
-                      <Text style={styles.cardTitle}>{b.listing?.title ?? `Booking #${b.id}`}</Text>
+                      <Text style={styles.cardTitle}>{b.listing?.title ?? (b as { listing_title?: string }).listing_title ?? `Booking #${b.id}`}</Text>
                       <Text style={styles.cardMeta}>
                         Check-in: {formatDate(b.check_in)} · Check-out: {formatDate(b.check_out)}
                       </Text>

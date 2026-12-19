@@ -6,7 +6,7 @@ import { useAuth } from '@/lib/auth-context';
 import { api, type Booking } from '@/lib/api';
 import { colors, spacing, radius, typography } from '@/constants/theme';
 import { useTranslation } from '@/lib/i18n';
-import { formatRs } from '@/lib/format';
+import { formatRs, formatStayDate } from '@/lib/format';
 
 export default function ReceiptScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -87,11 +87,11 @@ export default function ReceiptScreen() {
         </View>
         <View style={styles.row}>
           <Text style={styles.label}>{t('booking_check_in')}</Text>
-          <Text style={styles.value}>{booking.check_in}</Text>
+          <Text style={styles.value}>{formatStayDate(booking.check_in)}</Text>
         </View>
         <View style={styles.row}>
           <Text style={styles.label}>{t('booking_check_out')}</Text>
-          <Text style={styles.value}>{booking.check_out}</Text>
+          <Text style={styles.value}>{formatStayDate(booking.check_out)}</Text>
         </View>
         <View style={styles.row}>
           <Text style={styles.label}>{t('booking_guests')}</Text>

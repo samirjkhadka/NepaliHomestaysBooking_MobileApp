@@ -5,6 +5,7 @@ import { Tabs, useRouter } from 'expo-router';
 import { colors } from '@/constants/theme';
 import { consumePendingDeepLink, getPathFromDeepLink } from '@/lib/deep-link';
 import { useTranslation } from '@/lib/i18n';
+import NotificationBell from '@/components/NotificationBell';
 
 function TabBarIcon(props: { name: React.ComponentProps<typeof FontAwesome>['name']; color: string }) {
   return <FontAwesome size={24} style={{ marginBottom: -2 }} {...props} />;
@@ -36,6 +37,7 @@ export default function TabLayout() {
         headerStyle: { backgroundColor: colors.forest[500] },
         headerTintColor: colors.text.onAccent,
         headerTitleStyle: { color: colors.text.onAccent },
+        headerRight: () => <NotificationBell />,
       }}
     >
       <Tabs.Screen
@@ -74,7 +76,6 @@ export default function TabLayout() {
           tabBarIcon: ({ color }) => <TabBarIcon name="user" color={color} />,
         }}
       />
-      <Tabs.Screen name="two" options={{ href: null }} />
     </Tabs>
   );
 }

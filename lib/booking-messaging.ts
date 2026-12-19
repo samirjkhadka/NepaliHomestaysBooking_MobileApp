@@ -7,5 +7,5 @@ export function bookingStatusNorm(s: string | undefined): string {
 /** True when guest or host may send messages for this booking status. */
 export function canSendMessagesForBookingStatus(status: string | undefined): boolean {
   const s = bookingStatusNorm(status);
-  return ['pending_payment', 'approved', 'partial_paid', 'paid'].includes(s);
+  return ['pending', 'pending_payment', 'approved', 'partial_paid', 'paid'].includes(s);
 }

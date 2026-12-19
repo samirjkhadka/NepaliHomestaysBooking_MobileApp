@@ -9,16 +9,15 @@ import {
   ActivityIndicator,
   Alert,
   Image,
-  Platform,
   Modal,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
+import { uploadListingImages } from '@/lib/listing-images';
 import { useAuth } from '@/lib/auth-context';
 import { api, type Province, type District, type CreateListingBody } from '@/lib/api';
 import type { Municipality } from '@/lib/api';
-import { API_BASE_URL } from '@/constants/config';
 import { colors, spacing, radius, typography } from '@/constants/theme';
 import {
   AMENITIES_OPTIONS,
@@ -170,26 +169,7 @@ export default function NewListingScreen() {
     }
     setLoading(true);
     try {
-      let imageUrls: string[] = [];
-      if (imageUris.length > 0) {
-        const formData = new FormData();
-        imageUris.forEach((uri, i) => {
-          formData.append('images', {
-            uri: Platform.OS === 'ios' ? uri.replace('file://', '') : uri,
-            type: 'image/jpeg',
-            name: `image-${i}.jpg`,
-          } as unknown as Blob);
-        });
-        const base = API_BASE_URL.replace(/\/$/, '');
-        const res = await fetch(`${base}/api/listings/images`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-          body: formData,
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error((data as { message?: string })?.message || 'Upload failed');
-        imageUrls = (data as { urls?: string[] }).urls ?? [];
-      }
+      const imageUrls = await uploadListingImages(token, imageUris);
       const locationParts = [
         street.trim(),
         wardNo ? `Ward ${wardNo}` : null,

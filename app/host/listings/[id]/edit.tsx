@@ -10,7 +10,11 @@ import {
   Alert,
   Switch,
   Modal,
+  Image,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { MAX_LISTING_IMAGES, uploadListingImages } from '@/lib/listing-images';
+import { getImageUrl } from '@/lib/api';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useAuth } from '@/lib/auth-context';
@@ -75,6 +79,9 @@ export default function EditListingScreen() {
     their_community: '',
   });
   const [isActive, setIsActive] = useState(true);
+  // Photos already on the listing (server paths) and photos picked now (local URIs, uploaded on save).
+  const [savedImages, setSavedImages] = useState<string[]>([]);
+  const [newImageUris, setNewImageUris] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -84,7 +91,7 @@ export default function EditListingScreen() {
       return;
     }
     Promise.all([
-      api.getListing(lid),
+      api.getListing(lid, token),
       api.getProvinces().then((p) => (Array.isArray(p) ? p : [])),
     ]).then(([l, p]) => {
       const list = l as Listing;
@@ -109,6 +116,8 @@ export default function EditListingScreen() {
         const rawExtra = (list as { extra_services?: { name: string; price_npr: number; unit: string; description?: string | null }[] }).extra_services;
         setExtraServices(Array.isArray(rawExtra) ? rawExtra.map((e) => ({ name: e.name, price_npr: e.price_npr, unit: e.unit, description: e.description ?? undefined })) : []);
         setIsActive(list.is_active !== false && (list.status as string) !== 'disabled');
+        const imgs = (list as { images?: { url: string }[] }).images?.map((i) => i.url) ?? list.image_urls ?? [];
+        setSavedImages(imgs.filter((u): u is string => typeof u === 'string' && u.length > 0));
         const rawSections = list.sections as Record<string, string> | undefined;
         setSections((prev) => ({ ...prev, ...parseSections(rawSections) }));
       }
@@ -159,6 +168,20 @@ export default function EditListingScreen() {
       setExtraServices((prev) => [...prev, item]);
     }
     setExtraModalOpen(false);
+  }
+
+  async function pickImages() {
+    const room = MAX_LISTING_IMAGES - savedImages.length - newImageUris.length;
+    if (room <= 0) return;
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Permission needed', 'Allow access to photos to add listing images.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, quality: 0.8 });
+    if (!result.canceled && result.assets?.length) {
+      setNewImageUris((prev) => [...prev, ...result.assets.map((a) => a.uri)].slice(0, MAX_LISTING_IMAGES - savedImages.length));
+    }
   }
 
   async function save() {
@@ -219,9 +242,19 @@ export default function EditListingScreen() {
         extra_services: extraServices.length ? extraServices.map((s) => ({ name: s.name, price_npr: s.price_npr, unit: s.unit, description: s.description ?? undefined })) : undefined,
         sections: Object.keys(sectionsFiltered).length ? sectionsFiltered : undefined,
       };
-      await api.updateListing(token, listing.id, body);
-      await api.setListingStatus(token, listing.id, isActive ? 'approved' : 'disabled');
-      Alert.alert('Saved', 'Listing updated.', [{ text: 'OK', onPress: () => router.back() }]);
+      // D-MOB-02: photos could only be set when creating a listing.
+      const uploaded = await uploadListingImages(token, newImageUris);
+      body.image_urls = [...savedImages, ...uploaded];
+      const res = await api.updateListing(token, listing.id, body);
+      setSavedImages(body.image_urls);
+      setNewImageUris([]);
+      // Pause/resume only applies to reviewed listings; pending or rejected ones are refused by the API.
+      const current = String(listing.status ?? '');
+      const wanted = isActive ? 'approved' : 'disabled';
+      if ((current === 'approved' || current === 'disabled') && wanted !== current) {
+        await api.setListingStatus(token, listing.id, wanted);
+      }
+      Alert.alert('Saved', res?.message || 'Listing updated.', [{ text: 'OK', onPress: () => router.back() }]);
     } catch (e: unknown) {
       const msg = e && typeof e === 'object' && 'message' in e ? String((e as { message: string }).message) : 'Failed to update';
       Alert.alert('Error', msg);
@@ -429,6 +462,35 @@ export default function EditListingScreen() {
         })}
       </View>
 
+      <Text style={styles.sectionHead}>Photos ({savedImages.length + newImageUris.length}/{MAX_LISTING_IMAGES})</Text>
+      <Text style={styles.photoHint}>The first photo is the cover. Removed photos disappear when you save.</Text>
+      {savedImages.length + newImageUris.length > 0 && (
+        <View style={styles.photoGrid}>
+          {[...savedImages.map((u) => ({ key: `s:${u}`, src: getImageUrl(u), saved: u })), ...newImageUris.map((u) => ({ key: `n:${u}`, src: u, local: u }))].map((p, i) => (
+            <View key={p.key} style={styles.photoBox}>
+              <Image source={{ uri: p.src }} style={styles.photo} accessibilityLabel={i === 0 ? 'Cover photo' : `Photo ${i + 1}`} />
+              <Pressable
+                style={styles.photoRemove}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={`Remove photo ${i + 1}`}
+                onPress={() =>
+                  'saved' in p && p.saved
+                    ? setSavedImages((prev) => prev.filter((u) => u !== p.saved))
+                    : setNewImageUris((prev) => prev.filter((u) => u !== (p as { local: string }).local))
+                }
+              >
+                <Ionicons name="close" size={16} color="#FFFFFF" />
+              </Pressable>
+            </View>
+          ))}
+        </View>
+      )}
+      <Pressable style={styles.imageBtn} onPress={pickImages} disabled={savedImages.length + newImageUris.length >= MAX_LISTING_IMAGES}>
+        <Ionicons name="images-outline" size={20} color={colors.accentAlt[500]} style={styles.btnIcon} />
+        <Text style={styles.imageBtnText}>+ Add photos</Text>
+      </Pressable>
+
       <Text style={styles.sectionHead}>Extra services (paid add-ons)</Text>
       <Pressable style={styles.imageBtn} onPress={() => openExtraModal(null)}>
         <Ionicons name="add-circle-outline" size={20} color={colors.accentAlt[500]} style={styles.btnIcon} />
@@ -494,10 +556,18 @@ export default function EditListingScreen() {
         </View>
       ))}
 
-      <View style={styles.switchRow}>
-        <Text style={styles.label}>Listing active (visible to guests)</Text>
-        <Switch value={isActive} onValueChange={setIsActive} trackColor={{ false: colors.surface.card, true: colors.accent[500] }} thumbColor="#fff" />
-      </View>
+      {String(listing.status) === 'approved' || String(listing.status) === 'disabled' ? (
+        <View style={styles.switchRow}>
+          <Text style={styles.label}>Listing active (visible to guests)</Text>
+          <Switch value={isActive} onValueChange={setIsActive} trackColor={{ false: colors.surface.card, true: colors.accent[500] }} thumbColor="#fff" />
+        </View>
+      ) : (
+        <Text style={styles.label}>
+          {String(listing.status) === 'rejected'
+            ? `This listing was rejected${(listing as { rejection_remarks?: string | null }).rejection_remarks ? `: ${(listing as { rejection_remarks?: string | null }).rejection_remarks}` : ''}. Saving your changes sends it for review again.`
+            : 'Waiting for admin review. It becomes visible to guests once approved.'}
+        </Text>
+      )}
 
       <Pressable style={styles.button} onPress={save} disabled={saving}>
         {saving ? <ActivityIndicator color="#fff" /> : (
@@ -570,6 +640,11 @@ const styles = StyleSheet.create({
   modalBtnCancelText: { color: colors.text.muted },
   modalBtnSave: { backgroundColor: colors.accent[500], borderRadius: radius.md, paddingVertical: spacing.sm, paddingHorizontal: spacing.md },
   imageBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface.card, borderRadius: radius.md, padding: spacing.md, marginBottom: spacing.md },
+  photoHint: { color: colors.text.muted, fontSize: 13, marginBottom: spacing.sm },
+  photoGrid: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: spacing.sm },
+  photoBox: { width: 88, height: 88, marginRight: spacing.sm, marginBottom: spacing.sm },
+  photo: { width: 88, height: 88, borderRadius: radius.sm, backgroundColor: colors.border },
+  photoRemove: { position: 'absolute', top: 4, right: 4, width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center' },
   imageBtnText: { color: colors.accentAlt[500] },
   switchRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.lg },
   button: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent[500], borderRadius: radius.md, padding: spacing.md, marginTop: spacing.lg },

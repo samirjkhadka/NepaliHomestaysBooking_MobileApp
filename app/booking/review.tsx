@@ -52,6 +52,7 @@ export default function LeaveReviewScreen() {
         placeholderTextColor={colors.text.muted}
         value={comment}
         onChangeText={setComment}
+        maxLength={5000}
         multiline
       />
       <Pressable style={styles.button} onPress={submit} disabled={loading}>

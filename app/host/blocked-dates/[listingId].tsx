@@ -12,6 +12,7 @@ import {
   Modal,
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { InlineDatePicker } from '@/components/InlineDatePicker';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
 import { useAuth } from '@/lib/auth-context';
@@ -43,7 +44,7 @@ export default function BlockedDatesScreen() {
       return;
     }
     try {
-      const res = await api.getBlockedDates(lid);
+      const res = await api.getBlockedDates(lid, token);
       setDates(res.blocked_dates ?? []);
     } catch {
       setDates([]);
@@ -54,7 +55,7 @@ export default function BlockedDatesScreen() {
 
   useEffect(() => {
     load();
-  }, [lid]);
+  }, [lid, token]);
 
   async function addDate() {
     if (!token || Number.isNaN(lid)) return;
@@ -70,6 +71,20 @@ export default function BlockedDatesScreen() {
       await load();
     } catch (e: unknown) {
       const msg = e && typeof e === 'object' && 'message' in e ? String((e as { message: string }).message) : 'Failed to block date';
+      Alert.alert('Error', msg);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeDate(d: string) {
+    if (!token || Number.isNaN(lid)) return;
+    setSaving(true);
+    try {
+      const res = await api.unblockDates(token, lid, [d]);
+      setDates(res.blocked_dates ?? []);
+    } catch (e: unknown) {
+      const msg = e && typeof e === 'object' && 'message' in e ? String((e as { message: string }).message) : 'Failed to unblock date';
       Alert.alert('Error', msg);
     } finally {
       setSaving(false);
@@ -114,14 +129,7 @@ export default function BlockedDatesScreen() {
             <Pressable style={styles.modalOverlay} onPress={() => setShowPicker(false)}>
               <Pressable style={styles.modalContent} onPress={(e) => e.stopPropagation()}>
                 <View style={styles.modalPickerWrap}>
-                  <DateTimePicker
-                    value={tempDate}
-                    mode="date"
-                    minimumDate={new Date()}
-                    display="inline"
-                    themeVariant="light"
-                    onChange={(_, d) => d && setTempDate(d)}
-                  />
+                  <InlineDatePicker value={tempDate} minimumDate={new Date()} onChange={setTempDate} accessibilityLabel="Date to block" />
                 </View>
                 <View style={styles.modalButtons}>
                   <Pressable style={styles.modalBtn} onPress={() => setShowPicker(false)}><Text style={styles.modalBtnTextCancel}>Cancel</Text></Pressable>
@@ -137,8 +145,11 @@ export default function BlockedDatesScreen() {
         <Text style={styles.empty}>No blocked dates.</Text>
       ) : (
         dates.map((d) => (
-          <View key={d} style={styles.card}>
+          <View key={d} style={[styles.card, styles.cardRow]}>
             <Text style={styles.dateText}>{d}</Text>
+            <Pressable onPress={() => removeDate(d)} disabled={saving} accessibilityLabel={`Unblock ${d}`} hitSlop={8}>
+              <Ionicons name="close-circle-outline" size={22} color={colors.text.muted} />
+            </Pressable>
           </View>
         ))
       )}
@@ -181,6 +192,7 @@ const styles = StyleSheet.create({
   modalBtnTextCancel: { color: colors.text.muted },
   sectionTitle: { ...typography.subtitle, color: colors.text.primary, marginBottom: spacing.md },
   empty: { color: colors.text.muted },
+  cardRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   card: { backgroundColor: colors.surface.card, borderRadius: radius.sm, padding: spacing.md, marginBottom: spacing.sm },
   dateText: { color: colors.text.primary },
 });

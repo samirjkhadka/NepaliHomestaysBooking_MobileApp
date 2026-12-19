@@ -12,6 +12,7 @@ import {
   Modal,
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { InlineDatePicker } from '@/components/InlineDatePicker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/lib/auth-context';
@@ -46,8 +47,12 @@ export default function NewBookingScreen() {
     fee_label: string | null;
     fee_amount: number;
     total: number;
+    available?: boolean;
+    unavailable_dates?: string[];
   };
   const [preview, setPreview] = useState<PreviewRes | null>(null);
+  // Why the server refused to price this stay (too many guests, past date, ...), shown under the form.
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [datePickerMode, setDatePickerMode] = useState<'checkIn' | 'checkOut' | null>(null);
   const [tempDate, setTempDate] = useState(new Date());
   type ExtraServiceRow = { id: number; name: string; price_npr: number; unit: string };
@@ -67,6 +72,7 @@ export default function NewBookingScreen() {
   useEffect(() => {
     if (!listing?.id || !checkIn || !checkOut || checkOut <= checkIn) {
       setPreview(null);
+      setPreviewError(null);
       return;
     }
     const id = Number(listingId);
@@ -76,8 +82,11 @@ export default function NewBookingScreen() {
       .filter(([, q]) => q > 0)
       .map(([id, quantity]) => ({ extra_service_id: Number(id), quantity }));
     api.getBookingPreview(id, checkIn, checkOut, g >= 1 ? g : undefined, extras.length ? extras : undefined)
-      .then((p) => setPreview(p as PreviewRes))
-      .catch(() => setPreview(null));
+      .then((p) => { setPreview(p as PreviewRes); setPreviewError(null); })
+      .catch((e: unknown) => {
+        setPreview(null);
+        setPreviewError(e && typeof e === 'object' && 'message' in e ? String((e as { message: string }).message) : null);
+      });
   }, [listing?.id, listingId, checkIn, checkOut, guests, extraQuantities]);
 
   function openDatePicker(mode: 'checkIn' | 'checkOut') {
@@ -116,6 +125,14 @@ export default function NewBookingScreen() {
     }
     if (checkOut <= checkIn) {
       Alert.alert(t('common_error') || 'Invalid', 'Check-out must be after check-in.');
+      return;
+    }
+    if (previewError) {
+      Alert.alert(t('common_error') || 'Invalid', previewError);
+      return;
+    }
+    if (preview?.available === false) {
+      Alert.alert(t('common_error') || 'Unavailable', `These dates are not available: ${(preview.unavailable_dates ?? []).join(', ')}`);
       return;
     }
     router.push({
@@ -208,6 +225,10 @@ export default function NewBookingScreen() {
         />
       </View>
 
+      {previewError && <Text style={styles.previewError}>{previewError}</Text>}
+      {preview?.available === false && (
+        <Text style={styles.previewError}>Not available on {(preview.unavailable_dates ?? []).join(', ')}. Please choose other dates.</Text>
+      )}
       {preview && (
         <View style={styles.previewBox}>
           <Text style={styles.previewTitle}>Price summary</Text>
@@ -258,13 +279,11 @@ export default function NewBookingScreen() {
             <Pressable style={styles.modalOverlay} onPress={() => setDatePickerMode(null)}>
               <Pressable style={styles.modalContent} onPress={(e) => e.stopPropagation()}>
                 <View style={styles.modalPickerWrap}>
-                  <DateTimePicker
+                  <InlineDatePicker
                     value={tempDate}
-                    mode="date"
                     minimumDate={datePickerMode === 'checkOut' && checkIn ? new Date(checkIn + 'T12:00:00') : new Date()}
-                    display="inline"
-                    themeVariant="light"
-                    onChange={(_, d) => d && setTempDate(d)}
+                    onChange={setTempDate}
+                    accessibilityLabel={datePickerMode === 'checkOut' ? 'Check-out date' : 'Check-in date'}
                   />
                 </View>
                 <View style={styles.modalButtons}>
@@ -303,6 +322,7 @@ const styles = StyleSheet.create({
   iconTop: { alignSelf: 'flex-start', marginTop: spacing.md },
   textArea: { flex: 1, minHeight: 80, marginBottom: 0, paddingTop: spacing.sm },
   inputRowMultiline: { alignItems: 'flex-start' },
+  previewError: { color: '#b91c1c', fontSize: 14, marginBottom: spacing.md },
   previewBox: { backgroundColor: colors.surface.card, borderRadius: radius.md, padding: spacing.md, marginBottom: spacing.lg },
   previewTitle: { ...typography.subtitle, color: colors.accentAlt[500], marginBottom: spacing.sm },
   previewRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: spacing.xs },

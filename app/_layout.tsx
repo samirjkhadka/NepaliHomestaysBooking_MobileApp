@@ -62,7 +62,7 @@ function RootLayoutNav() {
   }, []);
 
   useEffect(() => {
-    if (!token || !user) return;
+    if (!token || !user || Platform.OS === 'web') return;
     const platform = Platform.OS === 'ios' ? 'ios' : 'android';
     if (pushToken) {
       api.registerPushToken(token, pushToken, platform).catch(() => {});
@@ -108,7 +108,7 @@ function RootLayoutNav() {
         <Stack.Screen name="booking" />
         <Stack.Screen name="host" />
         <Stack.Screen name="messages" />
-        <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="notifications" />
       </Stack>
     </ThemeProvider>
   );

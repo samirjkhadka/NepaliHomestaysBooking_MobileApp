@@ -8,7 +8,7 @@ export default function InfoLayout() {
         headerStyle: { backgroundColor: colors.forest[500] },
         headerTintColor: colors.text.onAccent,
         headerTitleStyle: { color: colors.text.onAccent },
-        headerBackTitleVisible: false,
+        headerBackButtonDisplayMode: 'minimal',
       }}
     >
       <Stack.Screen name="about" options={{ title: 'About Us' }} />

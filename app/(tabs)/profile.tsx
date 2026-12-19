@@ -10,7 +10,7 @@ import {
   Switch,
   TextInput,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '@/lib/auth-context';
@@ -25,7 +25,7 @@ const BIOMETRIC_STORAGE_KEY = '@nepali_homestays_biometric_enabled';
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const { user, token, logout, refreshUser } = useAuth();
+  const { user, token, logout, refreshUser, setUserAndToken } = useAuth();
   const { t, locale, setLocale } = useTranslation();
   const [profile, setProfile] = useState<{ name?: string; email?: string; phone?: string; bio?: string } | null>(null);
   const [editName, setEditName] = useState('');
@@ -38,6 +38,11 @@ export default function ProfileScreen() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [changing, setChanging] = useState(false);
+  // Opened with ?changePassword=1 after an admin password reset (see AuthProvider).
+  const { changePassword: openChangePassword } = useLocalSearchParams<{ changePassword?: string }>();
+  useEffect(() => {
+    if (openChangePassword === '1') setShowChangePassword(true);
+  }, [openChangePassword]);
   const [biometricSupported, setBiometricSupported] = useState(false);
   const [biometricEnabled, setBiometricEnabled] = useState(false);
   const [biometricLoading, setBiometricLoading] = useState(true);
@@ -89,8 +94,10 @@ export default function ProfileScreen() {
         onPress: async () => {
           setBecomingHost(true);
           try {
-            await api.becomeHost(token);
-            await refreshUser();
+            const res = await api.becomeHost(token);
+            // Switch to the host token the API returns; the old one still says "guest" and host screens would get 403.
+            if (res.token && res.user && user) await setUserAndToken({ ...user, ...res.user, role: 'host' }, res.token);
+            else await refreshUser();
             Alert.alert(t('common_success'), t('profile_become_host_success'));
             if (token) {
               const p = await api.getProfile(token);

@@ -1,7 +1,10 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { router } from 'expo-router';
 import type { User } from './api';
-import { api } from './api';
+import { api, setAuthFailureHandler } from './api';
+import { getStoredPushToken } from './notifications';
 
 const TOKEN_KEY = 'nepali_homestays_token';
 const USER_KEY = 'nepali_homestays_user';
@@ -86,11 +89,53 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const tokenRef = useRef<string | null>(null);
+  useEffect(() => {
+    tokenRef.current = token;
+  }, [token]);
+
   const logout = useCallback(async () => {
+    // Stop pushes for this account on this phone before forgetting the session.
+    const current = tokenRef.current;
+    if (current) {
+      const pushToken = await getStoredPushToken().catch(() => null);
+      if (pushToken) await api.unregisterPushToken(current, pushToken);
+    }
     setUser(null);
     setToken(null);
     await AsyncStorage.multiRemove([TOKEN_KEY, USER_KEY]);
   }, []);
+
+  // One place to react when the API refuses a signed-in session. Each notice is shown once,
+  // because several screens may fail at the same moment.
+  const noticeShown = useRef(false);
+  useEffect(() => {
+    noticeShown.current = false;
+  }, [token]);
+  useEffect(() => {
+    setAuthFailureHandler((kind) => {
+      if (noticeShown.current) return;
+      noticeShown.current = true;
+      if (kind === 'must_change_password') {
+        Alert.alert(
+          'Set a new password',
+          'Your password was reset by an administrator. Please set a new password to continue.'
+        );
+        router.push({ pathname: '/(tabs)/profile', params: { changePassword: '1' } });
+        return;
+      }
+      logout().finally(() => {
+        Alert.alert(
+          kind === 'blocked' ? 'Account blocked' : 'Session expired',
+          kind === 'blocked'
+            ? 'Your account has been blocked. Please contact support.'
+            : 'Please log in again.'
+        );
+        router.replace('/(auth)/login');
+      });
+    });
+    return () => setAuthFailureHandler(null);
+  }, [logout]);
 
   const refreshUser = useCallback(async () => {
     if (!token) return;

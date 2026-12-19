@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ScrollView, ActivityIndicator } from 'react-nat
 import { api } from '@/lib/api';
 import { colors, spacing, typography } from '@/constants/theme';
 
-type Section = { section_key: string; title: string | null; content: string | null };
+type Section = { section_key: string; title?: string | null; content: string | null };
 
 export default function AboutScreen() {
   const [sections, setSections] = useState<Section[]>([]);

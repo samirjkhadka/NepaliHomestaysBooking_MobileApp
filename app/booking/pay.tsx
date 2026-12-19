@@ -7,7 +7,7 @@ import { useAuth } from '@/lib/auth-context';
 import { api } from '@/lib/api';
 import { colors, spacing } from '@/constants/theme';
 
-type RedirectForm = { action: string; method: string; fields: Record<string, string> };
+import type { RedirectForm } from '@/lib/api';
 
 function escapeHtml(s: string): string {
   return s
@@ -74,7 +74,8 @@ export default function PaymentWebViewScreen() {
             setError('No payment URL');
           }
         })
-        .catch(() => setError('Could not load payment'))
+        // Show the server's reason, e.g. the nights were booked by someone else (409).
+        .catch((e: unknown) => setError(e instanceof Error && e.message ? e.message : 'Could not load payment'))
         .finally(() => setLoading(false));
     } else {
       setLoading(false);
